@@ -39,6 +39,7 @@
 #define CAN_DATA_SIZE 8
 #define CAN_TEST_MARKER 0xA5
 #define usb_cmd_buffer_size 128
+#define USB_TEXT_SIZE 128
 
 
 /* USER CODE END PD */
@@ -158,7 +159,7 @@ int main(void)
   MX_FATFS_Init();
   MX_USB_DEVICE_Init();
   MX_USART1_UART_Init();
-  if (BSP_SD_IsDetected == SD_PRESENT) {
+  if (BSP_SD_IsDetected() == SD_PRESENT) {
   	  MX_SDMMC1_SD_Init();
   	  UsbPrint("sd card initialized");
     } else {
@@ -166,7 +167,7 @@ int main(void)
     }
   /* USER CODE BEGIN 2 */
   /*
-   * if (BSP_SD_IsDetected == SD_PRESENT) {
+   * if (BSP_SD_IsDetected() == SD_PRESENT) {
 	  MX_SDMMC1_SD_Init();
 	  UsbPrint("sd card initialized");
   } else {
@@ -174,18 +175,16 @@ int main(void)
   }
    */
   //sd card detect enabling code for ease of use on ioc configuration code generation
-  printf("Hello World\r\n");
+
   FDCAN_ConfigFilter();
 
   HAL_FDCAN_Start(&hfdcan1);
 
   HAL_FDCAN_ActivateNotification(&hfdcan1, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0);
 
-  FDCAN_PrepareTxHeader();
+  //FDCAN_PrepareTxHeader();
 
-  UsbPrint("STM32 daq usb ready\r\n");
-  UsbPrint("Commands: PING, GETTIME, SETTIME YYYY-MM-DD HH:MM:SS\r\n");
-  FDCAN_SendRtcMessage();
+  //FDCAN_SendRtcMessage();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -293,7 +292,7 @@ static void MX_FDCAN1_Init(void)
   /* USER CODE END FDCAN1_Init 1 */
   hfdcan1.Instance = FDCAN1;
   hfdcan1.Init.FrameFormat = FDCAN_FRAME_CLASSIC;
-  hfdcan1.Init.Mode = FDCAN_MODE_INTERNAL_LOOPBACK;
+  hfdcan1.Init.Mode = FDCAN_MODE_EXTERNAL_LOOPBACK;
   hfdcan1.Init.AutoRetransmission = ENABLE;
   hfdcan1.Init.TransmitPause = DISABLE;
   hfdcan1.Init.ProtocolException = DISABLE;
@@ -661,6 +660,30 @@ static void CheckCanLoopBackResults(void)
 	}
 }
 
+
+static void CAN_PrintStatus(void)
+{
+    FDCAN_ProtocolStatusTypeDef protocol_status;
+    FDCAN_ErrorCountersTypeDef error_counters;
+    char text[USB_TEXT_SIZE];
+
+    HAL_FDCAN_GetProtocolStatus(&hfdcan1, &protocol_status);
+    HAL_FDCAN_GetErrorCounters(&hfdcan1, &error_counters);
+
+    snprintf(text,
+             sizeof(text),
+             "CAN STATUS: LastError=%lu BusOff=%lu Warning=%lu Passive=%lu TEC=%lu REC=%lu\r\n",
+             protocol_status.LastErrorCode,
+             protocol_status.BusOff,
+             protocol_status.Warning,
+             protocol_status.ErrorPassive,
+             error_counters.TxErrorCnt,
+             error_counters.RxErrorCnt);
+
+    UsbPrint(text);
+}
+
+
 static void ProcessUsbCommand(void)
 {
 	if (strncmp(usb_cmd_buffer, "PING", 4) == 0){
@@ -673,8 +696,21 @@ static void ProcessUsbCommand(void)
 		RtcSetFromCommand(usb_cmd_buffer);
 	}
 	else if (strncmp(usb_cmd_buffer, "SENDCAN", 7) == 0){
+		FDCAN_PrepareTxHeader();
 		FDCAN_SendRtcMessage();
 		UsbPrint("OK CAN SENT\r\n");
+	}
+	else if (strncmp(usb_cmd_buffer, "CANSTATUS", 9) == 0){
+		CAN_PrintStatus();
+	}
+	else if (strncmp(usb_cmd_buffer, "HELP", 4) == 0)
+	{
+	    UsbPrint("Commands:\r\n");
+	    UsbPrint("PING\r\n");
+	    UsbPrint("GETTIME\r\n");
+	    UsbPrint("SETTIME YYYY-MM-DD HH:MM:SS\r\n");
+	    UsbPrint("SENDCAN\r\n");
+	    UsbPrint("CANSTATUS\r\n");
 	}
 	else{
 		UsbPrint("ERROR UNKNOWN COMMAND\r\n");
