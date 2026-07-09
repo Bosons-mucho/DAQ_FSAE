@@ -3,6 +3,8 @@
   ******************************************************************************
   * @file           : main.c
   * @brief          : Main program body
+  * by Yuexiang Wu
+  * can_loop_back_testing.1
   ******************************************************************************
   * @attention
   *
@@ -19,6 +21,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "fatfs.h"
+#include "usb_device.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -32,6 +35,11 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define Test_can_id 0x123
+#define CAN_DATA_SIZE 8
+#define CAN_TEST_MARKER 0xA5
+#define usb_cmd_buffer_size 128
+
 
 /* USER CODE END PD */
 
@@ -51,7 +59,24 @@ SD_HandleTypeDef hsd1;
 
 SPI_HandleTypeDef hspi1;
 
+UART_HandleTypeDef huart1;
+
 /* USER CODE BEGIN PV */
+
+static FDCAN_TxHeaderTypeDef TxHeader;
+static FDCAN_RxHeaderTypeDef RxHeader;
+
+static uint8_t TxData[CAN_DATA_SIZE];
+static uint8_t LastTxData[CAN_DATA_SIZE]; //saved copy for checking externalloop of tx
+static uint8_t RxData[CAN_DATA_SIZE];
+
+static volatile uint8_t can_rx_ready = 0; //set by fdcan callback
+static volatile uint8_t can_test_passed = 0;
+
+static uint8_t tx_counter = 0;
+
+extern volatile uint8_t usb_cmd_ready; // set by usb cdc call back
+extern char usb_cmd_buffer[usb_cmd_buffer_size];
 
 /* USER CODE END PV */
 
@@ -64,13 +89,29 @@ static void MX_FDCAN2_Init(void);
 static void MX_RTC_Init(void);
 static void MX_SPI1_Init(void);
 static void MX_SDMMC1_SD_Init(void);
+static void MX_USART1_UART_Init(void);
 /* USER CODE BEGIN PFP */
+static void FDCAN_ConfigFilter(void);
+static void FDCAN_PrepareTxHeader(void);
+static void FDCAN_SendRtcMessage(void);
+static void CheckCanLoopBackResults(void);
+
+static void ProcessUsbCommand(void);
+static void UsbPrint(const char *text);
+static void RtcPrintTime(void);
+static void RtcSetFromCommand(const char *cmd);
 
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
+static void Led_toggle_time(uint32_t time) {
+	static uint32_t led_time = 0;
+	if (HAL_GetTick() - led_time >= time) {
+		HAL_GPIO_TogglePin(d2_red_led_GPIO_Port, d2_red_led_Pin);
+		led_time = HAL_GetTick();
+	}
+}
 /* USER CODE END 0 */
 
 /**
@@ -114,19 +155,57 @@ int main(void)
   MX_FDCAN2_Init();
   MX_RTC_Init();
   MX_SPI1_Init();
-  MX_SDMMC1_SD_Init();
   MX_FATFS_Init();
+  MX_USB_DEVICE_Init();
+  MX_USART1_UART_Init();
+  if (BSP_SD_IsDetected == SD_PRESENT) {
+  	  MX_SDMMC1_SD_Init();
+  	  UsbPrint("sd card initialized");
+    } else {
+  	  UsbPrint("sd card initialized failed\r\n");
+    }
   /* USER CODE BEGIN 2 */
+  /*
+   * if (BSP_SD_IsDetected == SD_PRESENT) {
+	  MX_SDMMC1_SD_Init();
+	  UsbPrint("sd card initialized");
+  } else {
+	  UsbPrint("sd card initialized failed\r\n");
+  }
+   */
+  //sd card detect enabling code for ease of use on ioc configuration code generation
+  printf("Hello World\r\n");
+  FDCAN_ConfigFilter();
 
+  HAL_FDCAN_Start(&hfdcan1);
+
+  HAL_FDCAN_ActivateNotification(&hfdcan1, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0);
+
+  FDCAN_PrepareTxHeader();
+
+  UsbPrint("STM32 daq usb ready\r\n");
+  UsbPrint("Commands: PING, GETTIME, SETTIME YYYY-MM-DD HH:MM:SS\r\n");
+  FDCAN_SendRtcMessage();
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+	  Led_toggle_time(300);
+	  if (usb_cmd_ready) {
+		  usb_cmd_ready = 0;
+		  ProcessUsbCommand();
+	  }
+
+	  if (can_rx_ready) {
+		  can_rx_ready = 0;
+		  CheckCanLoopBackResults();
+	  }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+
   }
   /* USER CODE END 3 */
 }
@@ -146,7 +225,7 @@ void SystemClock_Config(void)
 
   /** Configure the main internal regulator output voltage
   */
-  __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE3);
+  __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE0);
 
   while(!__HAL_PWR_GET_FLAG(PWR_FLAG_VOSRDY)) {}
 
@@ -158,18 +237,20 @@ void SystemClock_Config(void)
   /** Initializes the RCC Oscillators according to the specified parameters
   * in the RCC_OscInitTypeDef structure.
   */
-  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE|RCC_OSCILLATORTYPE_LSE;
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI48|RCC_OSCILLATORTYPE_HSE
+                              |RCC_OSCILLATORTYPE_LSE;
   RCC_OscInitStruct.HSEState = RCC_HSE_ON;
   RCC_OscInitStruct.LSEState = RCC_LSE_ON;
+  RCC_OscInitStruct.HSI48State = RCC_HSI48_ON;
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
-  RCC_OscInitStruct.PLL.PLLM = 2;
-  RCC_OscInitStruct.PLL.PLLN = 12;
+  RCC_OscInitStruct.PLL.PLLM = 5;
+  RCC_OscInitStruct.PLL.PLLN = 192;
   RCC_OscInitStruct.PLL.PLLP = 2;
-  RCC_OscInitStruct.PLL.PLLQ = 3;
+  RCC_OscInitStruct.PLL.PLLQ = 5;
   RCC_OscInitStruct.PLL.PLLR = 2;
-  RCC_OscInitStruct.PLL.PLLRGE = RCC_PLL1VCIRANGE_3;
-  RCC_OscInitStruct.PLL.PLLVCOSEL = RCC_PLL1VCOMEDIUM;
+  RCC_OscInitStruct.PLL.PLLRGE = RCC_PLL1VCIRANGE_2;
+  RCC_OscInitStruct.PLL.PLLVCOSEL = RCC_PLL1VCOWIDE;
   RCC_OscInitStruct.PLL.PLLFRACN = 0;
   if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
   {
@@ -183,13 +264,13 @@ void SystemClock_Config(void)
                               |RCC_CLOCKTYPE_D3PCLK1|RCC_CLOCKTYPE_D1PCLK1;
   RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
   RCC_ClkInitStruct.SYSCLKDivider = RCC_SYSCLK_DIV1;
-  RCC_ClkInitStruct.AHBCLKDivider = RCC_HCLK_DIV1;
-  RCC_ClkInitStruct.APB3CLKDivider = RCC_APB3_DIV1;
-  RCC_ClkInitStruct.APB1CLKDivider = RCC_APB1_DIV1;
-  RCC_ClkInitStruct.APB2CLKDivider = RCC_APB2_DIV1;
-  RCC_ClkInitStruct.APB4CLKDivider = RCC_APB4_DIV1;
+  RCC_ClkInitStruct.AHBCLKDivider = RCC_HCLK_DIV2;
+  RCC_ClkInitStruct.APB3CLKDivider = RCC_APB3_DIV2;
+  RCC_ClkInitStruct.APB1CLKDivider = RCC_APB1_DIV2;
+  RCC_ClkInitStruct.APB2CLKDivider = RCC_APB2_DIV2;
+  RCC_ClkInitStruct.APB4CLKDivider = RCC_APB4_DIV2;
 
-  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_1) != HAL_OK)
+  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_4) != HAL_OK)
   {
     Error_Handler();
   }
@@ -212,30 +293,30 @@ static void MX_FDCAN1_Init(void)
   /* USER CODE END FDCAN1_Init 1 */
   hfdcan1.Instance = FDCAN1;
   hfdcan1.Init.FrameFormat = FDCAN_FRAME_CLASSIC;
-  hfdcan1.Init.Mode = FDCAN_MODE_NORMAL;
-  hfdcan1.Init.AutoRetransmission = DISABLE;
+  hfdcan1.Init.Mode = FDCAN_MODE_INTERNAL_LOOPBACK;
+  hfdcan1.Init.AutoRetransmission = ENABLE;
   hfdcan1.Init.TransmitPause = DISABLE;
   hfdcan1.Init.ProtocolException = DISABLE;
-  hfdcan1.Init.NominalPrescaler = 16;
+  hfdcan1.Init.NominalPrescaler = 5;
   hfdcan1.Init.NominalSyncJumpWidth = 1;
-  hfdcan1.Init.NominalTimeSeg1 = 1;
+  hfdcan1.Init.NominalTimeSeg1 = 3;
   hfdcan1.Init.NominalTimeSeg2 = 1;
   hfdcan1.Init.DataPrescaler = 1;
   hfdcan1.Init.DataSyncJumpWidth = 1;
   hfdcan1.Init.DataTimeSeg1 = 1;
   hfdcan1.Init.DataTimeSeg2 = 1;
   hfdcan1.Init.MessageRAMOffset = 0;
-  hfdcan1.Init.StdFiltersNbr = 0;
+  hfdcan1.Init.StdFiltersNbr = 16;
   hfdcan1.Init.ExtFiltersNbr = 0;
-  hfdcan1.Init.RxFifo0ElmtsNbr = 0;
+  hfdcan1.Init.RxFifo0ElmtsNbr = 32;
   hfdcan1.Init.RxFifo0ElmtSize = FDCAN_DATA_BYTES_8;
   hfdcan1.Init.RxFifo1ElmtsNbr = 0;
   hfdcan1.Init.RxFifo1ElmtSize = FDCAN_DATA_BYTES_8;
   hfdcan1.Init.RxBuffersNbr = 0;
   hfdcan1.Init.RxBufferSize = FDCAN_DATA_BYTES_8;
-  hfdcan1.Init.TxEventsNbr = 0;
+  hfdcan1.Init.TxEventsNbr = 8;
   hfdcan1.Init.TxBuffersNbr = 0;
-  hfdcan1.Init.TxFifoQueueElmtsNbr = 0;
+  hfdcan1.Init.TxFifoQueueElmtsNbr = 8;
   hfdcan1.Init.TxFifoQueueMode = FDCAN_TX_FIFO_OPERATION;
   hfdcan1.Init.TxElmtSize = FDCAN_DATA_BYTES_8;
   if (HAL_FDCAN_Init(&hfdcan1) != HAL_OK)
@@ -417,6 +498,54 @@ static void MX_SPI1_Init(void)
 }
 
 /**
+  * @brief USART1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART1_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART1_Init 0 */
+
+  /* USER CODE END USART1_Init 0 */
+
+  /* USER CODE BEGIN USART1_Init 1 */
+
+  /* USER CODE END USART1_Init 1 */
+  huart1.Instance = USART1;
+  huart1.Init.BaudRate = 115200;
+  huart1.Init.WordLength = UART_WORDLENGTH_8B;
+  huart1.Init.StopBits = UART_STOPBITS_1;
+  huart1.Init.Parity = UART_PARITY_NONE;
+  huart1.Init.Mode = UART_MODE_TX_RX;
+  huart1.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart1.Init.OverSampling = UART_OVERSAMPLING_16;
+  huart1.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
+  huart1.Init.ClockPrescaler = UART_PRESCALER_DIV1;
+  huart1.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
+  if (HAL_UART_Init(&huart1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_UARTEx_SetTxFifoThreshold(&huart1, UART_TXFIFO_THRESHOLD_1_8) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_UARTEx_SetRxFifoThreshold(&huart1, UART_RXFIFO_THRESHOLD_1_8) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_UARTEx_DisableFifoMode(&huart1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART1_Init 2 */
+
+  /* USER CODE END USART1_Init 2 */
+
+}
+
+/**
   * @brief GPIO Initialization Function
   * @param None
   * @retval None
@@ -435,11 +564,21 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
   __HAL_RCC_GPIOD_CLK_ENABLE();
 
-  /*Configure GPIO pin : PD15 */
-  GPIO_InitStruct.Pin = GPIO_PIN_15;
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(d2_red_led_GPIO_Port, d2_red_led_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin : d2_red_led_Pin */
+  GPIO_InitStruct.Pin = d2_red_led_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(d2_red_led_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : sd_detect_Pin */
+  GPIO_InitStruct.Pin = sd_detect_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(sd_detect_GPIO_Port, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
@@ -447,6 +586,179 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+static void FDCAN_ConfigFilter(void)
+{
+	FDCAN_FilterTypeDef filter;
+
+	filter.IdType = FDCAN_STANDARD_ID;
+	filter.FilterIndex = 0;
+	filter.FilterType = FDCAN_FILTER_MASK;// in mask mode, id1 is target id, id2 is mask for which bits matter
+	filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
+	filter.FilterID1  = Test_can_id;
+	filter.FilterID2 = 0x7FF;
+
+	HAL_FDCAN_ConfigFilter(&hfdcan1, &filter);
+}
+
+static void FDCAN_PrepareTxHeader(void)
+{
+	TxHeader.Identifier = Test_can_id;
+	TxHeader.IdType = FDCAN_STANDARD_ID;
+	TxHeader.TxFrameType = FDCAN_DATA_FRAME;
+	TxHeader.DataLength = FDCAN_DLC_BYTES_8;
+	TxHeader.ErrorStateIndicator = FDCAN_ESI_ACTIVE;
+	TxHeader.BitRateSwitch = FDCAN_BRS_OFF;
+	TxHeader.FDFormat = FDCAN_CLASSIC_CAN;
+	TxHeader.TxEventFifoControl = FDCAN_NO_TX_EVENTS;
+	TxHeader.MessageMarker = 0;
+}
+
+static void FDCAN_SendRtcMessage(void)
+{
+	RTC_TimeTypeDef time;
+	RTC_DateTypeDef date;
+
+	HAL_RTC_GetTime(&hrtc, &time, RTC_FORMAT_BIN);
+	HAL_RTC_GetDate(&hrtc, &date, RTC_FORMAT_BIN);
+
+	TxData[0] = time.Hours;
+	TxData[1] = time.Minutes;
+	TxData[2] = time.Seconds;
+	TxData[3] = tx_counter;
+	TxData[4] = date.Year;
+	TxData[5] = date.Month;
+	TxData[6] = date.Date;
+	TxData[7] = CAN_TEST_MARKER;
+
+	memcpy(LastTxData, TxData, CAN_DATA_SIZE);
+
+	tx_counter++;
+
+	HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &TxHeader, TxData);
+ }
+
+void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
+{
+	if ((RxFifo0ITs & FDCAN_IT_RX_FIFO0_NEW_MESSAGE) != 0) //bitwise comparison, among all the interrupt flags, is new message present
+	{
+		HAL_FDCAN_GetRxMessage(hfdcan, FDCAN_RX_FIFO0, &RxHeader, RxData);
+		can_rx_ready = 1;
+	}
+}
+
+static void CheckCanLoopBackResults(void)
+{
+	if (RxHeader.Identifier == Test_can_id
+			&& RxHeader.DataLength == FDCAN_DLC_BYTES_8
+			&& RxData[7] == CAN_TEST_MARKER
+			&& memcmp(LastTxData, RxData, CAN_DATA_SIZE) == 0) {
+		can_test_passed = 1;
+		UsbPrint("CAN loopback OK\r\n");
+	}
+	else {
+		can_test_passed = 0;
+		UsbPrint("CAN loopback FAILED\r\n");
+	}
+}
+
+static void ProcessUsbCommand(void)
+{
+	if (strncmp(usb_cmd_buffer, "PING", 4) == 0){
+		UsbPrint("OK PONG\r\n");
+	}
+	else if (strncmp(usb_cmd_buffer, "GETTIME", 7) == 0){
+		RtcPrintTime();
+	}
+	else if (strncmp(usb_cmd_buffer, "SETTIME ", 8) == 0){ //for receiving commands like SETTIME 2026-07-08 15:42:10
+		RtcSetFromCommand(usb_cmd_buffer);
+	}
+	else if (strncmp(usb_cmd_buffer, "SENDCAN", 7) == 0){
+		FDCAN_SendRtcMessage();
+		UsbPrint("OK CAN SENT\r\n");
+	}
+	else{
+		UsbPrint("ERROR UNKNOWN COMMAND\r\n");
+	}
+
+}
+
+static void RtcSetFromCommand(const char *cmd){
+	int year;
+	int month;
+	int day;
+	int hour;
+	int minute;
+	int second;
+
+	RTC_TimeTypeDef time;
+	RTC_DateTypeDef date;
+
+	int matched = sscanf(cmd,
+			"SETTIME %d-%d-%d %d:%d:%d",
+			&year,
+			&month,
+			&day,
+			&hour,
+			&minute,
+			&second);
+	if (matched != 6) {
+		UsbPrint("ERROR BAD FORMAT\r\n");
+		return;
+	}
+
+	if (year < 2000 || year > 2099 ||
+	        month < 1 || month > 12 ||
+	        day < 1 || day > 31 ||
+	        hour < 0 || hour > 23 ||
+	        minute < 0 || minute > 59 ||
+	        second < 0 || second > 59)
+	    {
+	        UsbPrint("ERROR BAD TIME\r\n");
+	        return;
+	    }
+	time.Hours = hour;
+	time.Minutes = minute;
+	time.Seconds = second;
+	time.DayLightSaving = RTC_DAYLIGHTSAVING_NONE;
+	time.StoreOperation = RTC_STOREOPERATION_RESET;
+
+	date.Year = year - 2000;
+	date.Month = month;
+	date.Date = day;
+	date.WeekDay = RTC_WEEKDAY_MONDAY;
+
+	HAL_RTC_SetTime(&hrtc, &time, RTC_FORMAT_BIN);
+	HAL_RTC_SetDate(&hrtc, &date, RTC_FORMAT_BIN);
+
+	UsbPrint("OK RTC SET\r\n");
+	FDCAN_SendRtcMessage();
+}
+
+static void RtcPrintTime(void)
+{
+    RTC_TimeTypeDef time;
+    RTC_DateTypeDef date;
+    char text[64];
+
+    HAL_RTC_GetTime(&hrtc, &time, RTC_FORMAT_BIN);
+    HAL_RTC_GetDate(&hrtc, &date, RTC_FORMAT_BIN);
+
+    snprintf(text,
+             sizeof(text),
+             "RTC 20%02d-%02d-%02d %02d:%02d:%02d\r\n",
+             date.Year,
+             date.Month,
+             date.Date,
+             time.Hours,
+             time.Minutes,
+             time.Seconds);
+    UsbPrint(text);
+}
+
+static void UsbPrint(const char *text)
+{
+    CDC_Transmit_FS((uint8_t *)text, strlen(text));
+}
 
 /* USER CODE END 4 */
 

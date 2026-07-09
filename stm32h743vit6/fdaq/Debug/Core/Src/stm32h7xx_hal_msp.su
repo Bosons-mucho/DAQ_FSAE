@@ -1,0 +1,11 @@
+../Core/Src/stm32h7xx_hal_msp.c:63:6:HAL_MspInit	16	static
+../Core/Src/stm32h7xx_hal_msp.c:87:6:HAL_FDCAN_MspInit	248	static
+../Core/Src/stm32h7xx_hal_msp.c:184:6:HAL_FDCAN_MspDeInit	16	static
+../Core/Src/stm32h7xx_hal_msp.c:243:6:HAL_RTC_MspInit	208	static
+../Core/Src/stm32h7xx_hal_msp.c:277:6:HAL_RTC_MspDeInit	16	static
+../Core/Src/stm32h7xx_hal_msp.c:299:6:HAL_SD_MspInit	248	static
+../Core/Src/stm32h7xx_hal_msp.c:363:6:HAL_SD_MspDeInit	16	static
+../Core/Src/stm32h7xx_hal_msp.c:401:6:HAL_SPI_MspInit	240	static
+../Core/Src/stm32h7xx_hal_msp.c:452:6:HAL_SPI_MspDeInit	16	static
+../Core/Src/stm32h7xx_hal_msp.c:483:6:HAL_UART_MspInit	240	static
+../Core/Src/stm32h7xx_hal_msp.c:531:6:HAL_UART_MspDeInit	16	static
