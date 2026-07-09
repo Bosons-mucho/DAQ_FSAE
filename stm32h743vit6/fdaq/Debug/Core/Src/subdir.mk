@@ -5,28 +5,46 @@
 
 # Add inputs and outputs from these tool invocations to the build variables 
 C_SRCS += \
+../Core/Src/lcd_bus.c \
+../Core/Src/lcd_test.c \
 ../Core/Src/main.c \
+../Core/Src/st7735.c \
+../Core/Src/status_screen.c \
 ../Core/Src/stm32h7xx_hal_msp.c \
 ../Core/Src/stm32h7xx_it.c \
 ../Core/Src/syscalls.c \
 ../Core/Src/sysmem.c \
-../Core/Src/system_stm32h7xx.c 
+../Core/Src/system_monitor.c \
+../Core/Src/system_stm32h7xx.c \
+../Core/Src/ui_page.c 
 
 OBJS += \
+./Core/Src/lcd_bus.o \
+./Core/Src/lcd_test.o \
 ./Core/Src/main.o \
+./Core/Src/st7735.o \
+./Core/Src/status_screen.o \
 ./Core/Src/stm32h7xx_hal_msp.o \
 ./Core/Src/stm32h7xx_it.o \
 ./Core/Src/syscalls.o \
 ./Core/Src/sysmem.o \
-./Core/Src/system_stm32h7xx.o 
+./Core/Src/system_monitor.o \
+./Core/Src/system_stm32h7xx.o \
+./Core/Src/ui_page.o 
 
 C_DEPS += \
+./Core/Src/lcd_bus.d \
+./Core/Src/lcd_test.d \
 ./Core/Src/main.d \
+./Core/Src/st7735.d \
+./Core/Src/status_screen.d \
 ./Core/Src/stm32h7xx_hal_msp.d \
 ./Core/Src/stm32h7xx_it.d \
 ./Core/Src/syscalls.d \
 ./Core/Src/sysmem.d \
-./Core/Src/system_stm32h7xx.d 
+./Core/Src/system_monitor.d \
+./Core/Src/system_stm32h7xx.d \
+./Core/Src/ui_page.d 
 
 
 # Each subdirectory must supply rules for building sources it contributes
@@ -36,7 +54,7 @@ Core/Src/%.o Core/Src/%.su Core/Src/%.cyclo: ../Core/Src/%.c Core/Src/subdir.mk
 clean: clean-Core-2f-Src
 
 clean-Core-2f-Src:
-	-$(RM) ./Core/Src/main.cyclo ./Core/Src/main.d ./Core/Src/main.o ./Core/Src/main.su ./Core/Src/stm32h7xx_hal_msp.cyclo ./Core/Src/stm32h7xx_hal_msp.d ./Core/Src/stm32h7xx_hal_msp.o ./Core/Src/stm32h7xx_hal_msp.su ./Core/Src/stm32h7xx_it.cyclo ./Core/Src/stm32h7xx_it.d ./Core/Src/stm32h7xx_it.o ./Core/Src/stm32h7xx_it.su ./Core/Src/syscalls.cyclo ./Core/Src/syscalls.d ./Core/Src/syscalls.o ./Core/Src/syscalls.su ./Core/Src/sysmem.cyclo ./Core/Src/sysmem.d ./Core/Src/sysmem.o ./Core/Src/sysmem.su ./Core/Src/system_stm32h7xx.cyclo ./Core/Src/system_stm32h7xx.d ./Core/Src/system_stm32h7xx.o ./Core/Src/system_stm32h7xx.su
+	-$(RM) ./Core/Src/lcd_bus.cyclo ./Core/Src/lcd_bus.d ./Core/Src/lcd_bus.o ./Core/Src/lcd_bus.su ./Core/Src/lcd_test.cyclo ./Core/Src/lcd_test.d ./Core/Src/lcd_test.o ./Core/Src/lcd_test.su ./Core/Src/main.cyclo ./Core/Src/main.d ./Core/Src/main.o ./Core/Src/main.su ./Core/Src/st7735.cyclo ./Core/Src/st7735.d ./Core/Src/st7735.o ./Core/Src/st7735.su ./Core/Src/status_screen.cyclo ./Core/Src/status_screen.d ./Core/Src/status_screen.o ./Core/Src/status_screen.su ./Core/Src/stm32h7xx_hal_msp.cyclo ./Core/Src/stm32h7xx_hal_msp.d ./Core/Src/stm32h7xx_hal_msp.o ./Core/Src/stm32h7xx_hal_msp.su ./Core/Src/stm32h7xx_it.cyclo ./Core/Src/stm32h7xx_it.d ./Core/Src/stm32h7xx_it.o ./Core/Src/stm32h7xx_it.su ./Core/Src/syscalls.cyclo ./Core/Src/syscalls.d ./Core/Src/syscalls.o ./Core/Src/syscalls.su ./Core/Src/sysmem.cyclo ./Core/Src/sysmem.d ./Core/Src/sysmem.o ./Core/Src/sysmem.su ./Core/Src/system_monitor.cyclo ./Core/Src/system_monitor.d ./Core/Src/system_monitor.o ./Core/Src/system_monitor.su ./Core/Src/system_stm32h7xx.cyclo ./Core/Src/system_stm32h7xx.d ./Core/Src/system_stm32h7xx.o ./Core/Src/system_stm32h7xx.su ./Core/Src/ui_page.cyclo ./Core/Src/ui_page.d ./Core/Src/ui_page.o ./Core/Src/ui_page.su
 
 .PHONY: clean-Core-2f-Src
 

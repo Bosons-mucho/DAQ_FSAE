@@ -1,0 +1,7 @@
+../Core/Src/lcd_bus.c:20:6:LCD_Bus_Init	8	static
+../Core/Src/lcd_bus.c:30:6:LCD_Bus_PowerOn	8	static
+../Core/Src/lcd_bus.c:35:6:LCD_Bus_PowerOff	8	static
+../Core/Src/lcd_bus.c:40:6:LCD_Bus_Reset	8	static
+../Core/Src/lcd_bus.c:52:6:LCD_Bus_WriteCommand	16	static
+../Core/Src/lcd_bus.c:58:6:LCD_Bus_WriteDataByte	16	static
+../Core/Src/lcd_bus.c:64:6:LCD_Bus_WriteDataBuffer	16	static

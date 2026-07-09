@@ -22,6 +22,7 @@
 #include "usbd_cdc_if.h"
 
 /* USER CODE BEGIN INCLUDE */
+#include "main.h"
 
 /* USER CODE END INCLUDE */
 
@@ -32,9 +33,19 @@
 /* USER CODE BEGIN PV */
 /* Private variables ---------------------------------------------------------*/
 #define USB_CMD_BUFFER_SIZE 128
+#define USB_TX_QUEUE_SIZE 1024U
+#define USB_TX_PACKET_SIZE 64U
 
 char usb_cmd_buffer[USB_CMD_BUFFER_SIZE];
 volatile uint8_t usb_cmd_ready = 0;
+static uint8_t usb_tx_queue[USB_TX_QUEUE_SIZE];
+static volatile uint16_t usb_tx_head = 0U;
+static volatile uint16_t usb_tx_tail = 0U;
+static volatile uint32_t usb_open_count = 0U;
+static volatile uint32_t usb_line_coding_count = 0U;
+static volatile uint32_t usb_rx_byte_count = 0U;
+static volatile uint32_t usb_rx_line_count = 0U;
+static volatile uint32_t usb_tx_drop_count = 0U;
 /* USER CODE END PV */
 
 /** @addtogroup STM32_USB_OTG_DEVICE_LIBRARY
@@ -223,6 +234,7 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
   /* 6      | bDataBits  |   1   | Number Data bits (5, 6, 7, 8 or 16).          */
   /*******************************************************************************/
     case CDC_SET_LINE_CODING:
+      usb_line_coding_count++;
 
     break;
 
@@ -231,6 +243,7 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
     break;
 
     case CDC_SET_CONTROL_LINE_STATE:
+      usb_open_count++;
 
     break;
 
@@ -269,6 +282,7 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 	    for (uint32_t i = 0; i < *Len; i++)
 	    {
 	        char c = (char)Buf[i];
+            usb_rx_byte_count++;
 
 	        if (c == '\r' || c == '\n')
 	        {
@@ -276,6 +290,7 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 	            {
 	                usb_cmd_buffer[index] = '\0';
 	                usb_cmd_ready = 1;
+	                usb_rx_line_count++;
 	                index = 0;
 	            }
 	        }
@@ -311,6 +326,11 @@ uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len)
 {
   uint8_t result = USBD_OK;
   /* USER CODE BEGIN 7 */
+  if ((hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED) || (hUsbDeviceFS.pClassData == NULL))
+  {
+    return USBD_FAIL;
+  }
+
   USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)hUsbDeviceFS.pClassData;
   if (hcdc->TxState != 0){
     return USBD_BUSY;
@@ -321,8 +341,130 @@ uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len)
   return result;
 }
 
+uint8_t CDC_IsReady_FS(void)
+{
+  if ((hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED) || (hUsbDeviceFS.pClassData == NULL))
+  {
+    return 0U;
+  }
+
+  return 1U;
+}
+
+uint8_t CDC_TransmitBlocking_FS(uint8_t *Buf, uint16_t Len, uint32_t timeout_ms)
+{
+  uint32_t start_tick = HAL_GetTick();
+  uint8_t result;
+
+  if ((Buf == NULL) || (Len == 0U))
+  {
+    return USBD_FAIL;
+  }
+
+  if (CDC_IsReady_FS() == 0U)
+  {
+    return USBD_FAIL;
+  }
+
+  do
+  {
+    result = CDC_Transmit_FS(Buf, Len);
+    if (result == USBD_OK)
+    {
+      return USBD_OK;
+    }
+  } while ((result == USBD_BUSY) && ((HAL_GetTick() - start_tick) < timeout_ms));
+
+  return result;
+}
+
+uint8_t CDC_QueueTransmit_FS(const uint8_t *Buf, uint16_t Len)
+{
+  uint16_t i;
+  uint16_t next_head;
+
+  if ((Buf == NULL) || (Len == 0U))
+  {
+    return USBD_FAIL;
+  }
+
+  for (i = 0U; i < Len; i++)
+  {
+    next_head = (uint16_t)((usb_tx_head + 1U) % USB_TX_QUEUE_SIZE);
+    if (next_head == usb_tx_tail)
+    {
+      usb_tx_drop_count++;
+      return USBD_BUSY;
+    }
+
+    usb_tx_queue[usb_tx_head] = Buf[i];
+    usb_tx_head = next_head;
+  }
+
+  return USBD_OK;
+}
+
+uint32_t CDC_GetRxByteCount(void)
+{
+  return usb_rx_byte_count;
+}
+
+uint8_t CDC_GetDeviceState(void)
+{
+  return hUsbDeviceFS.dev_state;
+}
+
+uint32_t CDC_GetOpenCount(void)
+{
+  return usb_open_count;
+}
+
+uint32_t CDC_GetLineCodingCount(void)
+{
+  return usb_line_coding_count;
+}
+
+uint32_t CDC_GetRxLineCount(void)
+{
+  return usb_rx_line_count;
+}
+
+uint32_t CDC_GetTxDropCount(void)
+{
+  return usb_tx_drop_count;
+}
+
+void CDC_Service_FS(void)
+{
+  uint16_t pending_len = 0U;
+  uint16_t index;
+
+  if (CDC_IsReady_FS() == 0U)
+  {
+    return;
+  }
+
+  if (usb_tx_head == usb_tx_tail)
+  {
+    return;
+  }
+
+  index = usb_tx_tail;
+  while ((index != usb_tx_head) && (pending_len < USB_TX_PACKET_SIZE))
+  {
+    UserTxBufferFS[pending_len] = usb_tx_queue[index];
+    pending_len++;
+    index = (uint16_t)((index + 1U) % USB_TX_QUEUE_SIZE);
+  }
+
+  if (CDC_Transmit_FS(UserTxBufferFS, pending_len) == USBD_OK)
+  {
+    usb_tx_tail = index;
+  }
+}
+
 /**
-  * @brief  CDC_TransmitCplt_FS
+ * @brief  CDC_TransmitCplt_FS
   *         Data transmitted callback
   *
   *         @note

@@ -1,0 +1,10 @@
+../Core/Src/lcd_test.c:59:23:LCD_FindGlyphRows	24	static
+../Core/Src/lcd_test.c:74:13:LCD_DrawChar8x8	48	static
+../Core/Src/lcd_test.c:103:13:LCD_DrawText8x8	48	static
+../Core/Src/lcd_test.c:120:13:LCD_UpdateTextLine	64	static
+../Core/Src/lcd_test.c:153:13:LCD_ResetLineCache	16	static
+../Core/Src/lcd_test.c:158:13:LCD_SetLineCache	16	static
+../Core/Src/lcd_test.c:164:13:LCD_ResetAllCaches	24	static
+../Core/Src/lcd_test.c:177:13:LCD_DrawStatusPage	80	static
+../Core/Src/lcd_test.c:291:13:LCD_DrawShockPage	80	static
+../Core/Src/lcd_test.c:358:6:LCD_StatusTask	40	static

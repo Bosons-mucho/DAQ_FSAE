@@ -1,0 +1,16 @@
+../Core/Src/system_monitor.c:34:6:SystemMonitor_Init	1
+../Core/Src/system_monitor.c:52:6:SystemMonitor_Update	1
+../Core/Src/system_monitor.c:58:6:SystemMonitor_IdleHook	1
+../Core/Src/system_monitor.c:63:6:SystemMonitor_LoopBegin	2
+../Core/Src/system_monitor.c:72:6:SystemMonitor_LoopEnd	2
+../Core/Src/system_monitor.c:81:9:SystemMonitor_GetCpuLoadPercent	1
+../Core/Src/system_monitor.c:86:9:SystemMonitor_IsTemperatureValid	1
+../Core/Src/system_monitor.c:91:9:SystemMonitor_GetTemperatureCelsiusX10	1
+../Core/Src/system_monitor.c:96:10:SystemMonitor_GetVddaMv	1
+../Core/Src/system_monitor.c:101:16:SystemMonitor_GetCpuLoadPercentInternal	5
+../Core/Src/system_monitor.c:139:13:CpuTimer_Init	3
+../Core/Src/system_monitor.c:169:17:CpuTimer_GetCount	1
+../Core/Src/system_monitor.c:174:13:ADC3_TempSensor_Init	5
+../Core/Src/system_monitor.c:228:16:ADC3_ReadInternalChannel	4
+../Core/Src/system_monitor.c:254:16:ADC3_ReadInternalAverage	5
+../Core/Src/system_monitor.c:279:13:TempSensor_Update	8

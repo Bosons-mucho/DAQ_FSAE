@@ -1,0 +1,16 @@
+../Core/Src/system_monitor.c:34:6:SystemMonitor_Init	8	static
+../Core/Src/system_monitor.c:52:6:SystemMonitor_Update	8	static
+../Core/Src/system_monitor.c:58:6:SystemMonitor_IdleHook	4	static
+../Core/Src/system_monitor.c:63:6:SystemMonitor_LoopBegin	8	static
+../Core/Src/system_monitor.c:72:6:SystemMonitor_LoopEnd	8	static
+../Core/Src/system_monitor.c:81:9:SystemMonitor_GetCpuLoadPercent	4	static
+../Core/Src/system_monitor.c:86:9:SystemMonitor_IsTemperatureValid	4	static
+../Core/Src/system_monitor.c:91:9:SystemMonitor_GetTemperatureCelsiusX10	4	static
+../Core/Src/system_monitor.c:96:10:SystemMonitor_GetVddaMv	4	static
+../Core/Src/system_monitor.c:101:16:SystemMonitor_GetCpuLoadPercentInternal	80	static
+../Core/Src/system_monitor.c:139:13:CpuTimer_Init	24	static
+../Core/Src/system_monitor.c:169:17:CpuTimer_GetCount	4	static
+../Core/Src/system_monitor.c:174:13:ADC3_TempSensor_Init	216	static,ignoring_inline_asm
+../Core/Src/system_monitor.c:228:16:ADC3_ReadInternalChannel	16	static
+../Core/Src/system_monitor.c:254:16:ADC3_ReadInternalAverage	72	static
+../Core/Src/system_monitor.c:279:13:TempSensor_Update	72	static

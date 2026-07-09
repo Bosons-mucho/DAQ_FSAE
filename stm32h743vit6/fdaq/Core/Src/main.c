@@ -22,6 +22,15 @@
 #include "main.h"
 #include "fatfs.h"
 #include "usb_device.h"
+#include "usbd_cdc_if.h"
+#include "st7735.h"
+#include "lcd_test.h"
+#include "status_screen.h"
+#include "system_monitor.h"
+#include "ui_page.h"
+
+#include <stdio.h>
+#include <string.h>
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -40,6 +49,7 @@
 #define CAN_TEST_MARKER 0xA5
 #define usb_cmd_buffer_size 128
 #define USB_TEXT_SIZE 128
+#define DEBUG_ATTACH_WINDOW_MS 1500U
 
 
 /* USER CODE END PD */
@@ -73,6 +83,7 @@ static uint8_t RxData[CAN_DATA_SIZE];
 
 static volatile uint8_t can_rx_ready = 0; //set by fdcan callback
 static volatile uint8_t can_test_passed = 0;
+static volatile uint32_t can_rx_count = 0;
 
 static uint8_t tx_counter = 0;
 
@@ -96,6 +107,8 @@ static void FDCAN_ConfigFilter(void);
 static void FDCAN_PrepareTxHeader(void);
 static void FDCAN_SendRtcMessage(void);
 static void CheckCanLoopBackResults(void);
+static void DebugAttachWindow(void);
+static void ShowInitialStatusPage(void);
 
 static void ProcessUsbCommand(void);
 static void UsbPrint(const char *text);
@@ -113,6 +126,41 @@ static void Led_toggle_time(uint32_t time) {
 		led_time = HAL_GetTick();
 	}
 }
+
+static void DebugAttachWindow(void)
+{
+	uint32_t start_tick = HAL_GetTick();
+
+	while ((HAL_GetTick() - start_tick) < DEBUG_ATTACH_WINDOW_MS) {
+		Led_toggle_time(100);
+	}
+
+	HAL_GPIO_WritePin(d2_red_led_GPIO_Port, d2_red_led_Pin, GPIO_PIN_RESET);
+}
+
+static void ShowInitialStatusPage(void)
+{
+	LCD_StatusData status = {0};
+	RTC_TimeTypeDef time;
+	RTC_DateTypeDef date;
+
+	HAL_RTC_GetTime(&hrtc, &time, RTC_FORMAT_BIN);
+	HAL_RTC_GetDate(&hrtc, &date, RTC_FORMAT_BIN);
+
+	status.active_page = 0U;
+	status.page_changed = 1U;
+	status.rtc_hours = time.Hours;
+	status.rtc_minutes = time.Minutes;
+	status.rtc_seconds = time.Seconds;
+	status.rtc_ok = 1U;
+	status.can_ok = can_test_passed;
+	status.can_rx_count = can_rx_count;
+	status.temp_valid = 0U;
+	status.cpu_load_percent = 0U;
+
+	LCD_StatusTask(&status);
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -127,7 +175,7 @@ int main(void)
   /* USER CODE END 1 */
 
   /* MPU Configuration--------------------------------------------------------*/
-  MPU_Config();
+·  MPU_Config();
 
   /* Enable the CPU Cache */
 
@@ -145,6 +193,8 @@ int main(void)
 
   /* Configure the system clock */
   SystemClock_Config();
+
+  DebugAttachWindow();
 
   /* USER CODE BEGIN SysInit */
 
@@ -176,6 +226,11 @@ int main(void)
    */
   //sd card detect enabling code for ease of use on ioc configuration code generation
 
+  ST7735_Init();
+  UiPage_Init();
+  SystemMonitor_Init();
+  ShowInitialStatusPage();
+
   FDCAN_ConfigFilter();
 
   HAL_FDCAN_Start(&hfdcan1);
@@ -191,7 +246,12 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+	  SystemMonitor_LoopBegin();
 	  Led_toggle_time(300);
+	  StatusScreen_Update(&hrtc,
+	                     &hfdcan1,
+	                     can_test_passed,
+	                     can_rx_count);
 	  if (usb_cmd_ready) {
 		  usb_cmd_ready = 0;
 		  ProcessUsbCommand();
@@ -201,6 +261,7 @@ int main(void)
 		  can_rx_ready = 0;
 		  CheckCanLoopBackResults();
 	  }
+	  SystemMonitor_LoopEnd();
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -467,11 +528,11 @@ static void MX_SPI1_Init(void)
   hspi1.Instance = SPI1;
   hspi1.Init.Mode = SPI_MODE_MASTER;
   hspi1.Init.Direction = SPI_DIRECTION_2LINES_TXONLY;
-  hspi1.Init.DataSize = SPI_DATASIZE_4BIT;
-  hspi1.Init.CLKPolarity = SPI_POLARITY_LOW;
-  hspi1.Init.CLKPhase = SPI_PHASE_1EDGE;
+  hspi1.Init.DataSize = SPI_DATASIZE_8BIT;
+  hspi1.Init.CLKPolarity = SPI_POLARITY_HIGH;
+  hspi1.Init.CLKPhase = SPI_PHASE_2EDGE;
   hspi1.Init.NSS = SPI_NSS_SOFT;
-  hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_2;
+  hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_32;
   hspi1.Init.FirstBit = SPI_FIRSTBIT_MSB;
   hspi1.Init.TIMode = SPI_TIMODE_DISABLE;
   hspi1.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
@@ -559,12 +620,24 @@ static void MX_GPIO_Init(void)
   /* GPIO Ports Clock Enable */
   __HAL_RCC_GPIOC_CLK_ENABLE();
   __HAL_RCC_GPIOH_CLK_ENABLE();
-  __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
   __HAL_RCC_GPIOD_CLK_ENABLE();
+  __HAL_RCC_GPIOA_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(d2_red_led_GPIO_Port, d2_red_led_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOD, LCD_PWR_Pin|LCD_RST_Pin, GPIO_PIN_SET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(LCD_DC_GPIO_Port, LCD_DC_Pin, GPIO_PIN_SET);
+
+  /*Configure GPIO pin : CHG_PAGE_Pin */
+  GPIO_InitStruct.Pin = CHG_PAGE_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(CHG_PAGE_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pin : d2_red_led_Pin */
   GPIO_InitStruct.Pin = d2_red_led_Pin;
@@ -573,13 +646,36 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(d2_red_led_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : sd_detect_Pin */
-  GPIO_InitStruct.Pin = sd_detect_Pin;
+  /*Configure GPIO pin : SD_DETECT_Pin */
+  GPIO_InitStruct.Pin = SD_DETECT_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
-  HAL_GPIO_Init(sd_detect_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(SD_DETECT_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : LCD_PWR_Pin */
+  GPIO_InitStruct.Pin = LCD_PWR_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(LCD_PWR_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : LCD_RST_Pin */
+  GPIO_InitStruct.Pin = LCD_RST_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(LCD_RST_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : LCD_DC_Pin */
+  GPIO_InitStruct.Pin = LCD_DC_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_MEDIUM;
+  HAL_GPIO_Init(LCD_DC_GPIO_Port, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
+  HAL_NVIC_SetPriority(EXTI15_10_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
 
   /* USER CODE END MX_GPIO_Init_2 */
 }
@@ -642,7 +738,13 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 	{
 		HAL_FDCAN_GetRxMessage(hfdcan, FDCAN_RX_FIFO0, &RxHeader, RxData);
 		can_rx_ready = 1;
+		can_rx_count++;
 	}
+}
+
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+    UiPage_HandleExti(GPIO_Pin);
 }
 
 static void CheckCanLoopBackResults(void)
@@ -686,6 +788,11 @@ static void CAN_PrintStatus(void)
 
 static void ProcessUsbCommand(void)
 {
+	char echo[160];
+
+	snprintf(echo, sizeof(echo), "RX:%s\r\n", usb_cmd_buffer);
+	UsbPrint(echo);
+
 	if (strncmp(usb_cmd_buffer, "PING", 4) == 0){
 		UsbPrint("OK PONG\r\n");
 	}
@@ -793,7 +900,12 @@ static void RtcPrintTime(void)
 
 static void UsbPrint(const char *text)
 {
-    CDC_Transmit_FS((uint8_t *)text, strlen(text));
+    if (text == NULL)
+    {
+        return;
+    }
+
+    (void)CDC_Transmit_FS((uint8_t *)text, (uint16_t)strlen(text));
 }
 
 /* USER CODE END 4 */
@@ -834,10 +946,20 @@ void MPU_Config(void)
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
-  /* User can add his own implementation to report the HAL error return state */
-  __disable_irq();
+  uint32_t last_blink = HAL_GetTick();
+
+  if ((CoreDebug->DHCSR & CoreDebug_DHCSR_C_DEBUGEN_Msk) != 0U)
+  {
+    __BKPT(0);
+  }
+
   while (1)
   {
+    if ((HAL_GetTick() - last_blink) >= 150U)
+    {
+      HAL_GPIO_TogglePin(d2_red_led_GPIO_Port, d2_red_led_Pin);
+      last_blink = HAL_GetTick();
+    }
   }
   /* USER CODE END Error_Handler_Debug */
 }
