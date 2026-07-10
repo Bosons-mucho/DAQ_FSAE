@@ -4,5 +4,6 @@
 ../Core/Src/st7735.c:47:6:ST7735_Init	1
 ../Core/Src/st7735.c:151:6:ST7735_SetAddressWindow	1
 ../Core/Src/st7735.c:190:6:ST7735_DrawPixel	3
-../Core/Src/st7735.c:207:6:ST7735_FillRect	6
-../Core/Src/st7735.c:245:6:ST7735_FillScreen	1
+../Core/Src/st7735.c:207:6:ST7735_DrawRGB565	8
+../Core/Src/st7735.c:229:6:ST7735_FillRect	9
+../Core/Src/st7735.c:277:6:ST7735_FillScreen	1

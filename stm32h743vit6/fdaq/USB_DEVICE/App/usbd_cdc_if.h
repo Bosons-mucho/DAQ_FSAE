@@ -107,19 +107,14 @@ extern USBD_CDC_ItfTypeDef USBD_Interface_fops_FS;
   */
 
 uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len);
-uint8_t CDC_IsReady_FS(void);
-uint8_t CDC_TransmitBlocking_FS(uint8_t *Buf, uint16_t Len, uint32_t timeout_ms);
-uint8_t CDC_QueueTransmit_FS(const uint8_t *Buf, uint16_t Len);
-void CDC_Service_FS(void);
+
+/* USER CODE BEGIN EXPORTED_FUNCTIONS */
 uint8_t CDC_GetDeviceState(void);
 uint32_t CDC_GetOpenCount(void);
 uint32_t CDC_GetLineCodingCount(void);
 uint32_t CDC_GetRxByteCount(void);
 uint32_t CDC_GetRxLineCount(void);
 uint32_t CDC_GetTxDropCount(void);
-
-/* USER CODE BEGIN EXPORTED_FUNCTIONS */
-
 /* USER CODE END EXPORTED_FUNCTIONS */
 
 /**

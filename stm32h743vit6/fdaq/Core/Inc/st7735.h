@@ -40,6 +40,11 @@ void ST7735_SetAddressWindow(uint16_t x0,
                              uint16_t y1);
 
 void ST7735_DrawPixel(uint16_t x, uint16_t y, uint16_t color);
+void ST7735_DrawRGB565(uint16_t x,
+                       uint16_t y,
+                       uint16_t w,
+                       uint16_t h,
+                       const uint8_t *pixels);
 void ST7735_FillScreen(uint16_t color);
 void ST7735_FillRect(uint16_t x,
                      uint16_t y,

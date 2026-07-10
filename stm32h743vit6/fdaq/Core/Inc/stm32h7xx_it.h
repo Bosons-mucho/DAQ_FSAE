@@ -62,7 +62,7 @@ void FDCAN2_IT1_IRQHandler(void);
 void SDMMC1_IRQHandler(void);
 void OTG_FS_IRQHandler(void);
 /* USER CODE BEGIN EFP */
-
+void EXTI15_10_IRQHandler(void);
 /* USER CODE END EFP */
 
 #ifdef __cplusplus

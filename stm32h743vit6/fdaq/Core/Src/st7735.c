@@ -204,6 +204,28 @@ void ST7735_DrawPixel(uint16_t x, uint16_t y, uint16_t color)
     ST7735_WriteDataBuffer(data, 2);
 }
 
+void ST7735_DrawRGB565(uint16_t x,
+                       uint16_t y,
+                       uint16_t w,
+                       uint16_t h,
+                       const uint8_t *pixels)
+{
+    uint32_t byte_count;
+
+    if ((pixels == NULL) || (w == 0U) || (h == 0U) ||
+        (x >= ST7735_WIDTH) || (y >= ST7735_HEIGHT) ||
+        ((x + w) > ST7735_WIDTH) || ((y + h) > ST7735_HEIGHT))
+    {
+        return;
+    }
+
+    byte_count = (uint32_t)w * (uint32_t)h * 2U;
+    ST7735_SetAddressWindow(x, y, x + w - 1U, y + h - 1U);
+
+    /* HAL's polling SPI length is 16-bit; these UI blocks are much smaller. */
+    ST7735_WriteDataBuffer(pixels, (uint16_t)byte_count);
+}
+
 void ST7735_FillRect(uint16_t x,
                      uint16_t y,
                      uint16_t w,
@@ -211,9 +233,12 @@ void ST7735_FillRect(uint16_t x,
                      uint16_t color)
 {
     uint32_t pixel_count;
-    uint8_t data[2];
+    uint32_t chunk_pixels;
+    uint16_t i;
+    uint8_t data[128];
 
-    if (x >= ST7735_WIDTH || y >= ST7735_HEIGHT)
+    if ((w == 0U) || (h == 0U) ||
+        (x >= ST7735_WIDTH) || (y >= ST7735_HEIGHT))
     {
         return;
     }
@@ -230,15 +255,22 @@ void ST7735_FillRect(uint16_t x,
 
     ST7735_SetAddressWindow(x, y, x + w - 1, y + h - 1);
 
-    data[0] = (uint8_t)(color >> 8);
-    data[1] = (uint8_t)(color & 0xFF);
+    /* Build a reusable 64-pixel block. Sending one pixel per HAL call made a
+       full-screen page change require 12,800 blocking SPI transactions. */
+    for (i = 0U; i < (sizeof(data) / 2U); i++)
+    {
+        data[i * 2U] = (uint8_t)(color >> 8);
+        data[(i * 2U) + 1U] = (uint8_t)(color & 0xFFU);
+    }
 
     pixel_count = (uint32_t)w * (uint32_t)h;
 
     while (pixel_count > 0)
     {
-        ST7735_WriteDataBuffer(data, 2);
-        pixel_count--;
+        chunk_pixels = (pixel_count > (sizeof(data) / 2U)) ?
+                       (sizeof(data) / 2U) : pixel_count;
+        ST7735_WriteDataBuffer(data, (uint16_t)(chunk_pixels * 2U));
+        pixel_count -= chunk_pixels;
     }
 }
 

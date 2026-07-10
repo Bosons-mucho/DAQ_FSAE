@@ -22,19 +22,15 @@
 #include "main.h"
 #include "fatfs.h"
 #include "usb_device.h"
+
+/* Private includes ----------------------------------------------------------*/
+/* USER CODE BEGIN Includes */
 #include "usbd_cdc_if.h"
 #include "st7735.h"
 #include "lcd_test.h"
 #include "status_screen.h"
 #include "system_monitor.h"
 #include "ui_page.h"
-
-#include <stdio.h>
-#include <string.h>
-
-/* Private includes ----------------------------------------------------------*/
-/* USER CODE BEGIN Includes */
-
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -84,6 +80,10 @@ static uint8_t RxData[CAN_DATA_SIZE];
 static volatile uint8_t can_rx_ready = 0; //set by fdcan callback
 static volatile uint8_t can_test_passed = 0;
 static volatile uint32_t can_rx_count = 0;
+static volatile int16_t ads1115_raw = 0;
+static volatile int16_t ads1115_millivolts = 0;
+static volatile uint8_t ads1115_valid = 0;
+static volatile uint8_t ads1115_sequence = 0;
 
 static uint8_t tx_counter = 0;
 
@@ -175,7 +175,7 @@ int main(void)
   /* USER CODE END 1 */
 
   /* MPU Configuration--------------------------------------------------------*/
-·  MPU_Config();
+  MPU_Config();
 
   /* Enable the CPU Cache */
 
@@ -193,8 +193,6 @@ int main(void)
 
   /* Configure the system clock */
   SystemClock_Config();
-
-  DebugAttachWindow();
 
   /* USER CODE BEGIN SysInit */
 
@@ -251,7 +249,11 @@ int main(void)
 	  StatusScreen_Update(&hrtc,
 	                     &hfdcan1,
 	                     can_test_passed,
-	                     can_rx_count);
+	                     can_rx_count,
+	                     ads1115_raw,
+	                     ads1115_millivolts,
+	                     ads1115_valid,
+	                     ads1115_sequence);
 	  if (usb_cmd_ready) {
 		  usb_cmd_ready = 0;
 		  ProcessUsbCommand();
@@ -259,7 +261,7 @@ int main(void)
 
 	  if (can_rx_ready) {
 		  can_rx_ready = 0;
-		  CheckCanLoopBackResults();
+		  /* The interrupt callback already validated and decoded the frame. */
 	  }
 	  SystemMonitor_LoopEnd();
     /* USER CODE END WHILE */
@@ -353,7 +355,7 @@ static void MX_FDCAN1_Init(void)
   /* USER CODE END FDCAN1_Init 1 */
   hfdcan1.Instance = FDCAN1;
   hfdcan1.Init.FrameFormat = FDCAN_FRAME_CLASSIC;
-  hfdcan1.Init.Mode = FDCAN_MODE_EXTERNAL_LOOPBACK;
+  hfdcan1.Init.Mode = FDCAN_MODE_NORMAL;
   hfdcan1.Init.AutoRetransmission = ENABLE;
   hfdcan1.Init.TransmitPause = DISABLE;
   hfdcan1.Init.ProtocolException = DISABLE;
@@ -689,10 +691,19 @@ static void FDCAN_ConfigFilter(void)
 	filter.FilterIndex = 0;
 	filter.FilterType = FDCAN_FILTER_MASK;// in mask mode, id1 is target id, id2 is mask for which bits matter
 	filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
-	filter.FilterID1  = Test_can_id;
+	filter.FilterID1  = 0x001U;
 	filter.FilterID2 = 0x7FF;
 
-	HAL_FDCAN_ConfigFilter(&hfdcan1, &filter);
+	if (HAL_FDCAN_ConfigFilter(&hfdcan1, &filter) != HAL_OK)
+	{
+		Error_Handler();
+	}
+	if (HAL_FDCAN_ConfigGlobalFilter(&hfdcan1,
+			FDCAN_REJECT, FDCAN_REJECT,
+			FDCAN_REJECT_REMOTE, FDCAN_REJECT_REMOTE) != HAL_OK)
+	{
+		Error_Handler();
+	}
 }
 
 static void FDCAN_PrepareTxHeader(void)
@@ -736,9 +747,21 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 {
 	if ((RxFifo0ITs & FDCAN_IT_RX_FIFO0_NEW_MESSAGE) != 0) //bitwise comparison, among all the interrupt flags, is new message present
 	{
-		HAL_FDCAN_GetRxMessage(hfdcan, FDCAN_RX_FIFO0, &RxHeader, RxData);
-		can_rx_ready = 1;
-		can_rx_count++;
+		if ((hfdcan->Instance == FDCAN1) &&
+			(HAL_FDCAN_GetRxMessage(hfdcan, FDCAN_RX_FIFO0, &RxHeader, RxData) == HAL_OK) &&
+			(RxHeader.Identifier == 0x001U) &&
+			(RxHeader.IdType == FDCAN_STANDARD_ID) &&
+			(RxHeader.RxFrameType == FDCAN_DATA_FRAME) &&
+			(RxHeader.DataLength == FDCAN_DLC_BYTES_6))
+		{
+			ads1115_raw = (int16_t)(((uint16_t)RxData[0] << 8) | RxData[1]);
+			ads1115_millivolts = (int16_t)(((uint16_t)RxData[2] << 8) | RxData[3]);
+			ads1115_valid = RxData[4] & 0x01U;
+			ads1115_sequence = RxData[5];
+			can_test_passed = 1U;
+			can_rx_count++;
+			can_rx_ready = 1U;
+		}
 	}
 }
 

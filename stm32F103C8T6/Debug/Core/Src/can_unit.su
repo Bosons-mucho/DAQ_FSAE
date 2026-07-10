@@ -1,0 +1,2 @@
+../Core/Src/can_unit.c:14:19:CAN_Unit_Init	16	static
+../Core/Src/can_unit.c:27:19:CAN_Unit_SendADS1115	56	static

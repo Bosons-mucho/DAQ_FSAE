@@ -10,7 +10,11 @@ extern SPI_HandleTypeDef hspi1;
 void StatusScreen_Update(RTC_HandleTypeDef *hrtc,
                          FDCAN_HandleTypeDef *hfdcan,
                          uint8_t can_ok,
-                         uint32_t can_rx_count)
+                         uint32_t can_rx_count,
+                         int16_t ads1115_raw,
+                         int16_t ads1115_millivolts,
+                         uint8_t ads1115_valid,
+                         uint8_t ads1115_sequence)
 {
     LCD_StatusData status;
     RTC_TimeTypeDef time;
@@ -56,9 +60,10 @@ void StatusScreen_Update(RTC_HandleTypeDef *hrtc,
     status.cpu_load_percent = SystemMonitor_GetCpuLoadPercent();
     status.temp_valid = SystemMonitor_IsTemperatureValid();
     status.temp_celsius_x10 = SystemMonitor_GetTemperatureCelsiusX10();
-    status.shock_valid = 0U;
-    status.shock_voltage_mv = 0U;
-    status.shock_bits = 0U;
+    status.shock_valid = ads1115_valid;
+    status.shock_voltage_mv = ads1115_millivolts;
+    status.shock_bits = ads1115_raw;
+    status.shock_sequence = ads1115_sequence;
 
     LCD_StatusTask(&status);
     UiPage_ClearChangedFlag();

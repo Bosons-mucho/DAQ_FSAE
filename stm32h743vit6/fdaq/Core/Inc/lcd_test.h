@@ -37,8 +37,9 @@ typedef struct
     uint8_t temp_valid;
     int16_t temp_celsius_x10;
     uint8_t shock_valid;
-    uint16_t shock_voltage_mv;
-    uint16_t shock_bits;
+    int16_t shock_voltage_mv;
+    int16_t shock_bits;
+    uint8_t shock_sequence;
 } LCD_StatusData;
 
 void LCD_StatusTask(const LCD_StatusData *status);

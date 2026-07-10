@@ -46,6 +46,7 @@ static const Glyph8x8 glyphs[] = {
     {'N', {0x66, 0x76, 0x7E, 0x7E, 0x6E, 0x66, 0x66, 0x00}},
     {'O', {0x3C, 0x66, 0x66, 0x66, 0x66, 0x66, 0x3C, 0x00}},
     {'P', {0x7C, 0x66, 0x66, 0x7C, 0x60, 0x60, 0x60, 0x00}},
+    {'Q', {0x3C, 0x66, 0x66, 0x66, 0x6E, 0x3C, 0x0E, 0x00}},
     {'R', {0x7C, 0x66, 0x66, 0x7C, 0x78, 0x6C, 0x66, 0x00}},
     {'S', {0x3C, 0x66, 0x70, 0x3C, 0x0E, 0x66, 0x3C, 0x00}},
     {'T', {0x7E, 0x5A, 0x18, 0x18, 0x18, 0x18, 0x3C, 0x00}},
@@ -81,7 +82,27 @@ static void LCD_DrawChar8x8(uint16_t x,
     uint8_t row;
     uint8_t col;
     uint8_t bits;
+    uint8_t pixels[8U * 8U * 2U];
+    uint16_t pixel_index = 0U;
     const uint8_t *rows = LCD_FindGlyphRows(ch);
+
+    /* Render the complete scale-1 glyph in one SPI data transfer. */
+    if (scale == 1U)
+    {
+        for (row = 0U; row < 8U; row++)
+        {
+            bits = rows[row];
+            for (col = 0U; col < 8U; col++)
+            {
+                uint16_t color = (bits & (0x80U >> col)) ? fg : bg;
+                pixels[pixel_index++] = (uint8_t)(color >> 8);
+                pixels[pixel_index++] = (uint8_t)(color & 0xFFU);
+            }
+        }
+
+        ST7735_DrawRGB565(x, y, 8U, 8U, pixels);
+        return;
+    }
 
     for (row = 0; row < 8; row++)
     {
@@ -219,9 +240,9 @@ static void LCD_DrawStatusPage(const LCD_StatusData *status,
 
     snprintf(value,
              sizeof(value),
-             "%s RX:%lu",
+             "%s RX:%luK",
              (status->can_ok != 0U) ? "OK" : "BAD",
-             status->can_rx_count);
+             (unsigned long)(status->can_rx_count / 1000U));
     if (full_redraw != 0U)
     {
         LCD_DrawText8x8(38, 18, value, ST7735_WHITE, ST7735_BLACK, 1);
@@ -306,11 +327,12 @@ static void LCD_DrawShockPage(const LCD_StatusData *status,
 
     if (status->shock_valid != 0U)
     {
-        snprintf(value,
-                 sizeof(value),
-                 "VOLT %u.%03uV",
-                 (unsigned int)(status->shock_voltage_mv / 1000U),
-                 (unsigned int)(status->shock_voltage_mv % 1000U));
+        int32_t mv = status->shock_voltage_mv;
+        uint32_t magnitude = (uint32_t)((mv < 0) ? -mv : mv);
+        snprintf(value, sizeof(value), "VOLT %s%lu.%03luV",
+                 (mv < 0) ? "-" : "",
+                 (unsigned long)(magnitude / 1000U),
+                 (unsigned long)(magnitude % 1000U));
     }
     else
     {
@@ -328,11 +350,11 @@ static void LCD_DrawShockPage(const LCD_StatusData *status,
 
     if (status->shock_valid != 0U)
     {
-        snprintf(value, sizeof(value), "BITS %u", status->shock_bits);
+        snprintf(value, sizeof(value), "RAW %d", status->shock_bits);
     }
     else
     {
-        snprintf(value, sizeof(value), "BITS -----");
+        snprintf(value, sizeof(value), "RAW -----");
     }
     if (full_redraw != 0U)
     {
@@ -346,12 +368,16 @@ static void LCD_DrawShockPage(const LCD_StatusData *status,
 
     if (full_redraw != 0U)
     {
-        LCD_DrawText8x8(2, 62, "EMPTY NOW", ST7735_GREEN, ST7735_BLACK, 1);
-        LCD_SetLineCache(prev_hint, "EMPTY NOW");
+        snprintf(value, sizeof(value), "SEQ %u %s", status->shock_sequence,
+                 (status->shock_valid != 0U) ? "VALID" : "INVALID");
+        LCD_DrawText8x8(2, 62, value, ST7735_GREEN, ST7735_BLACK, 1);
+        LCD_SetLineCache(prev_hint, value);
     }
     else
     {
-        LCD_UpdateTextLine(2, 62, "EMPTY NOW", prev_hint, ST7735_GREEN, ST7735_BLACK, 1);
+        snprintf(value, sizeof(value), "SEQ %u %s", status->shock_sequence,
+                 (status->shock_valid != 0U) ? "VALID" : "INVALID");
+        LCD_UpdateTextLine(2, 62, value, prev_hint, ST7735_GREEN, ST7735_BLACK, 1);
     }
 }
 

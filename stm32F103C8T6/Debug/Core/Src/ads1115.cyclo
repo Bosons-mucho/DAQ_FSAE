@@ -1,0 +1,7 @@
+../Core/Src/ads1115.c:30:26:ADS1115_WriteRegister	1
+../Core/Src/ads1115.c:54:26:ADS1115_ReadRegister	3
+../Core/Src/ads1115.c:87:16:ADS1115_IsReady	2
+../Core/Src/ads1115.c:106:16:ADS1115_Init	3
+../Core/Src/ads1115.c:130:16:ADS1115_ReadConfig	2
+../Core/Src/ads1115.c:145:16:ADS1115_ReadRaw	3
+../Core/Src/ads1115.c:172:7:ADS1115_RawToVoltage	1

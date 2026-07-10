@@ -341,130 +341,8 @@ uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len)
   return result;
 }
 
-uint8_t CDC_IsReady_FS(void)
-{
-  if ((hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED) || (hUsbDeviceFS.pClassData == NULL))
-  {
-    return 0U;
-  }
-
-  return 1U;
-}
-
-uint8_t CDC_TransmitBlocking_FS(uint8_t *Buf, uint16_t Len, uint32_t timeout_ms)
-{
-  uint32_t start_tick = HAL_GetTick();
-  uint8_t result;
-
-  if ((Buf == NULL) || (Len == 0U))
-  {
-    return USBD_FAIL;
-  }
-
-  if (CDC_IsReady_FS() == 0U)
-  {
-    return USBD_FAIL;
-  }
-
-  do
-  {
-    result = CDC_Transmit_FS(Buf, Len);
-    if (result == USBD_OK)
-    {
-      return USBD_OK;
-    }
-  } while ((result == USBD_BUSY) && ((HAL_GetTick() - start_tick) < timeout_ms));
-
-  return result;
-}
-
-uint8_t CDC_QueueTransmit_FS(const uint8_t *Buf, uint16_t Len)
-{
-  uint16_t i;
-  uint16_t next_head;
-
-  if ((Buf == NULL) || (Len == 0U))
-  {
-    return USBD_FAIL;
-  }
-
-  for (i = 0U; i < Len; i++)
-  {
-    next_head = (uint16_t)((usb_tx_head + 1U) % USB_TX_QUEUE_SIZE);
-    if (next_head == usb_tx_tail)
-    {
-      usb_tx_drop_count++;
-      return USBD_BUSY;
-    }
-
-    usb_tx_queue[usb_tx_head] = Buf[i];
-    usb_tx_head = next_head;
-  }
-
-  return USBD_OK;
-}
-
-uint32_t CDC_GetRxByteCount(void)
-{
-  return usb_rx_byte_count;
-}
-
-uint8_t CDC_GetDeviceState(void)
-{
-  return hUsbDeviceFS.dev_state;
-}
-
-uint32_t CDC_GetOpenCount(void)
-{
-  return usb_open_count;
-}
-
-uint32_t CDC_GetLineCodingCount(void)
-{
-  return usb_line_coding_count;
-}
-
-uint32_t CDC_GetRxLineCount(void)
-{
-  return usb_rx_line_count;
-}
-
-uint32_t CDC_GetTxDropCount(void)
-{
-  return usb_tx_drop_count;
-}
-
-void CDC_Service_FS(void)
-{
-  uint16_t pending_len = 0U;
-  uint16_t index;
-
-  if (CDC_IsReady_FS() == 0U)
-  {
-    return;
-  }
-
-  if (usb_tx_head == usb_tx_tail)
-  {
-    return;
-  }
-
-  index = usb_tx_tail;
-  while ((index != usb_tx_head) && (pending_len < USB_TX_PACKET_SIZE))
-  {
-    UserTxBufferFS[pending_len] = usb_tx_queue[index];
-    pending_len++;
-    index = (uint16_t)((index + 1U) % USB_TX_QUEUE_SIZE);
-  }
-
-  if (CDC_Transmit_FS(UserTxBufferFS, pending_len) == USBD_OK)
-  {
-    usb_tx_tail = index;
-  }
-}
-
 /**
- * @brief  CDC_TransmitCplt_FS
+  * @brief  CDC_TransmitCplt_FS
   *         Data transmitted callback
   *
   *         @note
@@ -487,7 +365,35 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
 }
 
 /* USER CODE BEGIN PRIVATE_FUNCTIONS_IMPLEMENTATION */
+uint8_t CDC_GetDeviceState(void)
+{
+  return hUsbDeviceFS.dev_state;
+}
 
+uint32_t CDC_GetOpenCount(void)
+{
+  return usb_open_count;
+}
+
+uint32_t CDC_GetLineCodingCount(void)
+{
+  return usb_line_coding_count;
+}
+
+uint32_t CDC_GetRxByteCount(void)
+{
+  return usb_rx_byte_count;
+}
+
+uint32_t CDC_GetRxLineCount(void)
+{
+  return usb_rx_line_count;
+}
+
+uint32_t CDC_GetTxDropCount(void)
+{
+  return usb_tx_drop_count;
+}
 /* USER CODE END PRIVATE_FUNCTIONS_IMPLEMENTATION */
 
 /**
