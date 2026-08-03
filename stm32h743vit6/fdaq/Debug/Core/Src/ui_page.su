@@ -1,5 +1,0 @@
-../Core/Src/ui_page.c:10:6:UiPage_Init	4	static
-../Core/Src/ui_page.c:17:6:UiPage_HandleExti	24	static
-../Core/Src/ui_page.c:36:9:UiPage_GetActivePage	4	static
-../Core/Src/ui_page.c:41:9:UiPage_GetChangedFlag	4	static
-../Core/Src/ui_page.c:46:6:UiPage_ClearChangedFlag	4	static

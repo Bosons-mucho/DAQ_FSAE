@@ -26,11 +26,8 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "usbd_cdc_if.h"
-#include "st7735.h"
-#include "lcd_test.h"
-#include "status_screen.h"
+#include "dashboard.h"
 #include "system_monitor.h"
-#include "ui_page.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -59,6 +56,8 @@
 
 FDCAN_HandleTypeDef hfdcan1;
 FDCAN_HandleTypeDef hfdcan2;
+
+I2C_HandleTypeDef hi2c4;
 
 RTC_HandleTypeDef hrtc;
 
@@ -102,13 +101,13 @@ static void MX_RTC_Init(void);
 static void MX_SPI1_Init(void);
 static void MX_SDMMC1_SD_Init(void);
 static void MX_USART1_UART_Init(void);
+static void MX_I2C4_Init(void);
 /* USER CODE BEGIN PFP */
 static void FDCAN_ConfigFilter(void);
 static void FDCAN_PrepareTxHeader(void);
 static void FDCAN_SendRtcMessage(void);
 static void CheckCanLoopBackResults(void);
 static void DebugAttachWindow(void);
-static void ShowInitialStatusPage(void);
 
 static void ProcessUsbCommand(void);
 static void UsbPrint(const char *text);
@@ -136,29 +135,6 @@ static void DebugAttachWindow(void)
 	}
 
 	HAL_GPIO_WritePin(d2_red_led_GPIO_Port, d2_red_led_Pin, GPIO_PIN_RESET);
-}
-
-static void ShowInitialStatusPage(void)
-{
-	LCD_StatusData status = {0};
-	RTC_TimeTypeDef time;
-	RTC_DateTypeDef date;
-
-	HAL_RTC_GetTime(&hrtc, &time, RTC_FORMAT_BIN);
-	HAL_RTC_GetDate(&hrtc, &date, RTC_FORMAT_BIN);
-
-	status.active_page = 0U;
-	status.page_changed = 1U;
-	status.rtc_hours = time.Hours;
-	status.rtc_minutes = time.Minutes;
-	status.rtc_seconds = time.Seconds;
-	status.rtc_ok = 1U;
-	status.can_ok = can_test_passed;
-	status.can_rx_count = can_rx_count;
-	status.temp_valid = 0U;
-	status.cpu_load_percent = 0U;
-
-	LCD_StatusTask(&status);
 }
 
 /* USER CODE END 0 */
@@ -204,15 +180,16 @@ int main(void)
   MX_FDCAN2_Init();
   MX_RTC_Init();
   MX_SPI1_Init();
+  if (BSP_SD_IsDetected() == SD_PRESENT) {
+    	  MX_SDMMC1_SD_Init();
+    	  UsbPrint("sd card initialized");
+      } else {
+    	  UsbPrint("sd card initialized failed\r\n");
+      }
   MX_FATFS_Init();
   MX_USB_DEVICE_Init();
   MX_USART1_UART_Init();
-  if (BSP_SD_IsDetected() == SD_PRESENT) {
-  	  MX_SDMMC1_SD_Init();
-  	  UsbPrint("sd card initialized");
-    } else {
-  	  UsbPrint("sd card initialized failed\r\n");
-    }
+  MX_I2C4_Init();
   /* USER CODE BEGIN 2 */
   /*
    * if (BSP_SD_IsDetected() == SD_PRESENT) {
@@ -224,10 +201,15 @@ int main(void)
    */
   //sd card detect enabling code for ease of use on ioc configuration code generation
 
-  ST7735_Init();
-  UiPage_Init();
   SystemMonitor_Init();
-  ShowInitialStatusPage();
+  if (Dashboard_Init() == HAL_OK)
+  {
+      UsbPrint("LT7580 dashboard and GT911 initialized\r\n");
+  }
+  else
+  {
+      UsbPrint("LT7580 dashboard started; GT911 not detected\r\n");
+  }
 
   FDCAN_ConfigFilter();
 
@@ -246,14 +228,7 @@ int main(void)
   {
 	  SystemMonitor_LoopBegin();
 	  Led_toggle_time(300);
-	  StatusScreen_Update(&hrtc,
-	                     &hfdcan1,
-	                     can_test_passed,
-	                     can_rx_count,
-	                     ads1115_raw,
-	                     ads1115_millivolts,
-	                     ads1115_valid,
-	                     ads1115_sequence);
+	  Dashboard_Task();
 	  if (usb_cmd_ready) {
 		  usb_cmd_ready = 0;
 		  ProcessUsbCommand();
@@ -445,6 +420,54 @@ static void MX_FDCAN2_Init(void)
 }
 
 /**
+  * @brief I2C4 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_I2C4_Init(void)
+{
+
+  /* USER CODE BEGIN I2C4_Init 0 */
+
+  /* USER CODE END I2C4_Init 0 */
+
+  /* USER CODE BEGIN I2C4_Init 1 */
+
+  /* USER CODE END I2C4_Init 1 */
+  hi2c4.Instance = I2C4;
+  hi2c4.Init.Timing = 0x307075B1;
+  hi2c4.Init.OwnAddress1 = 0;
+  hi2c4.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+  hi2c4.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+  hi2c4.Init.OwnAddress2 = 0;
+  hi2c4.Init.OwnAddress2Masks = I2C_OA2_NOMASK;
+  hi2c4.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+  hi2c4.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+  if (HAL_I2C_Init(&hi2c4) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure Analogue filter
+  */
+  if (HAL_I2CEx_ConfigAnalogFilter(&hi2c4, I2C_ANALOGFILTER_ENABLE) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure Digital filter
+  */
+  if (HAL_I2CEx_ConfigDigitalFilter(&hi2c4, 0) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN I2C4_Init 2 */
+
+  /* USER CODE END I2C4_Init 2 */
+
+}
+
+/**
   * @brief RTC Initialization Function
   * @param None
   * @retval None
@@ -529,10 +552,10 @@ static void MX_SPI1_Init(void)
   /* SPI1 parameter configuration*/
   hspi1.Instance = SPI1;
   hspi1.Init.Mode = SPI_MODE_MASTER;
-  hspi1.Init.Direction = SPI_DIRECTION_2LINES_TXONLY;
+  hspi1.Init.Direction = SPI_DIRECTION_2LINES;
   hspi1.Init.DataSize = SPI_DATASIZE_8BIT;
-  hspi1.Init.CLKPolarity = SPI_POLARITY_HIGH;
-  hspi1.Init.CLKPhase = SPI_PHASE_2EDGE;
+  hspi1.Init.CLKPolarity = SPI_POLARITY_LOW;
+  hspi1.Init.CLKPhase = SPI_PHASE_1EDGE;
   hspi1.Init.NSS = SPI_NSS_SOFT;
   hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_32;
   hspi1.Init.FirstBit = SPI_FIRSTBIT_MSB;
@@ -627,19 +650,23 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOA_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(T_RST_GPIO_Port, T_RST_Pin, GPIO_PIN_SET);
+
+  /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(d2_red_led_GPIO_Port, d2_red_led_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOD, LCD_PWR_Pin|LCD_RST_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(SPI_RST_GPIO_Port, SPI_RST_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(LCD_DC_GPIO_Port, LCD_DC_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(SPI_SCS_GPIO_Port, SPI_SCS_Pin, GPIO_PIN_SET);
 
-  /*Configure GPIO pin : CHG_PAGE_Pin */
-  GPIO_InitStruct.Pin = CHG_PAGE_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
-  HAL_GPIO_Init(CHG_PAGE_GPIO_Port, &GPIO_InitStruct);
+  /*Configure GPIO pin : T_RST_Pin */
+  GPIO_InitStruct.Pin = T_RST_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(T_RST_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pin : d2_red_led_Pin */
   GPIO_InitStruct.Pin = d2_red_led_Pin;
@@ -648,32 +675,35 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(d2_red_led_GPIO_Port, &GPIO_InitStruct);
 
+  /*Configure GPIO pin : SPI_RST_Pin */
+  GPIO_InitStruct.Pin = SPI_RST_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(SPI_RST_GPIO_Port, &GPIO_InitStruct);
+
   /*Configure GPIO pin : SD_DETECT_Pin */
   GPIO_InitStruct.Pin = SD_DETECT_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(SD_DETECT_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : LCD_PWR_Pin */
-  GPIO_InitStruct.Pin = LCD_PWR_Pin;
+  /*Configure GPIO pin : T_INT_Pin */
+  GPIO_InitStruct.Pin = T_INT_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(T_INT_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : SPI_SCS_Pin */
+  GPIO_InitStruct.Pin = SPI_SCS_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(LCD_PWR_GPIO_Port, &GPIO_InitStruct);
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
+  HAL_GPIO_Init(SPI_SCS_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : LCD_RST_Pin */
-  GPIO_InitStruct.Pin = LCD_RST_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(LCD_RST_GPIO_Port, &GPIO_InitStruct);
-
-  /*Configure GPIO pin : LCD_DC_Pin */
-  GPIO_InitStruct.Pin = LCD_DC_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_MEDIUM;
-  HAL_GPIO_Init(LCD_DC_GPIO_Port, &GPIO_InitStruct);
+  /* EXTI interrupt init*/
+  HAL_NVIC_SetPriority(T_INT_EXTI_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(T_INT_EXTI_IRQn);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
   HAL_NVIC_SetPriority(EXTI15_10_IRQn, 5, 0);
@@ -758,6 +788,10 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 			ads1115_millivolts = (int16_t)(((uint16_t)RxData[2] << 8) | RxData[3]);
 			ads1115_valid = RxData[4] & 0x01U;
 			ads1115_sequence = RxData[5];
+			Dashboard_SetADS1115Data(ads1115_raw,
+			                         ads1115_millivolts,
+			                         ads1115_valid,
+			                         ads1115_sequence);
 			can_test_passed = 1U;
 			can_rx_count++;
 			can_rx_ready = 1U;
@@ -767,7 +801,10 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
-    UiPage_HandleExti(GPIO_Pin);
+    if (GPIO_Pin == T_INT_Pin)
+    {
+        Dashboard_TouchInterrupt();
+    }
 }
 
 static void CheckCanLoopBackResults(void)

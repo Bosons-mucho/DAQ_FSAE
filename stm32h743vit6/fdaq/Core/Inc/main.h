@@ -57,18 +57,19 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
-#define CHG_PAGE_Pin GPIO_PIN_13
-#define CHG_PAGE_GPIO_Port GPIOC
+#define T_RST_Pin GPIO_PIN_13
+#define T_RST_GPIO_Port GPIOC
 #define d2_red_led_Pin GPIO_PIN_0
 #define d2_red_led_GPIO_Port GPIOC
+#define SPI_RST_Pin GPIO_PIN_14
+#define SPI_RST_GPIO_Port GPIOB
 #define SD_DETECT_Pin GPIO_PIN_15
 #define SD_DETECT_GPIO_Port GPIOD
-#define LCD_PWR_Pin GPIO_PIN_3
-#define LCD_PWR_GPIO_Port GPIOD
-#define LCD_RST_Pin GPIO_PIN_4
-#define LCD_RST_GPIO_Port GPIOD
-#define LCD_DC_Pin GPIO_PIN_4
-#define LCD_DC_GPIO_Port GPIOB
+#define T_INT_Pin GPIO_PIN_3
+#define T_INT_GPIO_Port GPIOD
+#define T_INT_EXTI_IRQn EXTI3_IRQn
+#define SPI_SCS_Pin GPIO_PIN_4
+#define SPI_SCS_GPIO_Port GPIOD
 
 /* USER CODE BEGIN Private defines */
 

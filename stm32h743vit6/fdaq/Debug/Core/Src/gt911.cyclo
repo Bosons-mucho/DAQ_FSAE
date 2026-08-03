@@ -1,0 +1,5 @@
+../Core/Src/gt911.c:13:13:GT911_SetInterruptPin	1
+../Core/Src/gt911.c:24:13:GT911_ResetForAddress5D	1
+../Core/Src/gt911.c:42:19:GT911_Init	5
+../Core/Src/gt911.c:92:19:GT911_ReadTouch	8
+../Core/Src/gt911.c:170:13:GT911_GetProductId	1
